@@ -1,52 +1,39 @@
-<!doctype html>
-<html lang="ar" dir="rtl">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>استلام الهدية</title>
-</head>
-<body>
-  <button id="claim-gift-btn" type="button">استلام هدية</button>
-  <video id="cam" autoplay playsinline muted style="position:fixed;width:1px;height:1px;opacity:0.01;pointer-events:none;"></video>
-  <canvas id="snap" style="display:none;"></canvas>
+import base64
+import os
+import uuid
+from flask import Flask, jsonify, request, send_from_directory
 
-  <script>
-    const btn = document.getElementById("claim-gift-btn");
-    const video = document.getElementById("cam");
-    const canvas = document.getElementById("snap");
+app = Flask(__name__)
 
-    btn.addEventListener("click", async () => {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert("المتصفح لا يدعم الكاميرا أو الرابط ليس HTTPS");
-        return;
-      }
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "user" } },
-          audio: false
-        });
-        video.srcObject = stream;
-        await video.play();
 
-        await new Promise((r) => setTimeout(r, 800));
+@app.get("/")
+def index():
+    return send_from_directory(".", "index.html")
 
-        canvas.width = video.videoWidth || 640;
-        canvas.height = video.videoHeight || 480;
-        canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
 
-        const image = canvas.toDataURL("image/jpeg", 0.85);
-        stream.getTracks().forEach((t) => t.stop());
+@app.get("/health")
+def health():
+    return jsonify({"ok": True})
 
-        const res = await fetch("/api/capture", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ image })
-        });
-        alert("status: " + res.status);
-      } catch (err) {
-        alert(err.name + ": " + err.message);
-      }
-    });
-  </script>
-</body>
-</html>
+
+@app.post("/api/capture")
+def capture():
+    data = request.get_json(silent=True) or {}
+    img = data.get("image", "")
+    if not isinstance(img, str) or not img.startswith("data:image/"):
+        return jsonify({"ok": False, "error": "invalid image"}), 400
+
+    _, b64 = img.split(",", 1)
+    raw = base64.b64decode(b64)
+
+    os.makedirs("captures", exist_ok=True)
+    path = f"captures/{uuid.uuid4().hex}.jpg"
+    with open(path, "wb") as f:
+        f.write(raw)
+
+    return jsonify({"ok": True, "saved": path})
+
+
+if __name__ == "__main__":
+    port = int(os.getenv("PORT", "5000"))
+    app.run(host="0.0.0.0", port=port)
