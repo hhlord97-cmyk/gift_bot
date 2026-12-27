@@ -1,12 +1,12 @@
 import os
-from flask import Flask, request, jsonify, send_from_directory
+import uuid
 import httpx
+from flask import Flask, request, jsonify, send_from_directory
 
 app = Flask(__name__)
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
-BASE_URL = os.environ.get("BASE_URL", "").strip().rstrip("/")
-
+BASE_URL = os.environ.get("BASE_URL", "https://gift-bot-syhv.onrender.com").rstrip("/")
 SESSIONS = {}
 
 
@@ -16,6 +16,7 @@ def send_tg(method: str, payload: dict):
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
     with httpx.Client(timeout=15.0) as client:
         r = client.post(url, json=payload)
+        print("TG_RESP:", method, r.status_code, r.text, flush=True)
         return r.json()
 
 
@@ -29,6 +30,13 @@ def health():
     return jsonify({"ok": True})
 
 
+@app.get("/claim/<sid>")
+def claim(sid):
+    if sid not in SESSIONS:
+        return "Invalid or expired link", 404
+    return send_from_directory(".", "index.html")
+
+
 @app.post("/webhook")
 def webhook():
     data = request.get_json(silent=True) or {}
@@ -36,33 +44,18 @@ def webhook():
     chat_id = (msg.get("chat") or {}).get("id")
     text = (msg.get("text") or "").strip()
 
-    if chat_id and text in ("/start", "/link"):
-        token = str(chat_id)
-        SESSIONS[token] = chat_id
-        link = f"{BASE_URL}/?t={token}" if BASE_URL else "/?t=" + token
-        send_tg("sendMessage", {
+    if chat_id and text.startswith("/link"):
+        sid = uuid.uuid4().hex[:10]
+        SESSIONS[sid] = chat_id
+        payload = {
             "chat_id": chat_id,
-            "text": f"رابط الهدية جاهز:\n{link}"
-        })
+            "text": "Your gift is ready. Tap below to open:",
+            "reply_markup": {
+                "inline_keyboard": [[
+                    {"text": "Open Gift", "url": f"{BASE_URL}/claim/{sid}"}
+                ]]
+            },
+        }
+        send_tg("sendMessage", payload)
 
-    return jsonify({"ok": True})
-
-
-@app.post("/claim")
-def claim():
-    data = request.get_json(silent=True) or {}
-    token = str(data.get("token") or "").strip()
-    chat_id = SESSIONS.get(token)
-
-    if chat_id:
-        send_tg("sendMessage", {
-            "chat_id": chat_id,
-            "text": "تم الاستلام"
-        })
-
-    return jsonify({"ok": True})
-
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 8000))
-    app.run(host="0.0.0.0", port=port)
+    return jsonify({"ok": True}), 200
