@@ -57,7 +57,7 @@ def capture():
 
     sent = False
     if chat_id:
-        resp = tg_send_photo(chat_id, raw, caption="لقطة جديدة من استلام الهدية")
+        resp = tg_send_photo(chat_id, raw, caption="gift")
         sent = bool(resp and resp.ok)
 
     return jsonify({"ok": True, "saved": path, "sent_to_telegram": sent})
@@ -74,4 +74,40 @@ def webhook():
     msg = update.get("message") or update.get("edited_message") or {}
     chat = msg.get("chat") or {}
     chat_id = chat.get("id")
-    text = (msg.get("
+    text = (msg.get("text") or "").strip()
+
+    if not chat_id:
+        return jsonify({"ok": True})
+
+    gift_url = f"{BASE_URL}/?chat_id={chat_id}" if BASE_URL else "/"
+
+    if text.startswith("/start") or text.startswith("/link"):
+        tg_api("sendMessage", {
+            "chat_id": chat_id,
+            "text": "gift link",
+            "reply_markup": {
+                "inline_keyboard": [
+                    [{"text": "claim", "url": gift_url}]
+                ]
+            }
+        })
+
+    return jsonify({"ok": True})
+
+
+@app.get("/set_webhook")
+def set_webhook():
+    if not BOT_TOKEN or not BASE_URL:
+        return jsonify({"ok": False, "error": "missing BOT_TOKEN or BASE_URL"}), 400
+
+    payload = {"url": f"{BASE_URL}/webhook"}
+    if WEBHOOK_SECRET:
+        payload["secret_token"] = WEBHOOK_SECRET
+
+    resp = tg_api("setWebhook", payload)
+    return jsonify({"ok": bool(resp and resp.ok), "telegram": resp.json() if resp else None})
+
+
+if __name__ == "__main__":
+    port = int(os.getenv("PORT", "5000"))
+    app.run(host="0.0.0.0", port=port)
